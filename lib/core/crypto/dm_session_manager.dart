@@ -84,6 +84,17 @@ class _Target {
   const _Target(this.userId, this.deviceId);
 }
 
+/// Thrown by [DmSessionManager.fixSignedPrekeyMismatch] when the
+/// server's step-up check or key-bundle write fails. [code] is one of
+/// 'invalid_password' / 'invalid_totp_code' / 'signed_prekey_signature_mismatch'
+/// / 'failed', mirroring KodaApi.fixKeyBundle's return values.
+class KeyBundleFixException implements Exception {
+  final String code;
+  const KeyBundleFixException(this.code);
+  @override
+  String toString() => 'KeyBundleFixException: $code';
+}
+
 class DmSessionManager {
   /// How long a signed prekey stays current before rotateSignedPrekeyIfDue
   /// replaces it. Signal-class clients rotate on a similar weekly cadence
@@ -190,15 +201,56 @@ class DmSessionManager {
   /// key is the one the server actually has on record (true unless the
   /// wipe above also raced the *identity* key itself, not just its
   /// signed prekey).
-  Future<void> fixSignedPrekeyMismatch({required String myUserId}) =>
-      rotateSignedPrekeyIfDue(myUserId: myUserId, force: true);
+  ///
+  /// Unlike rotateSignedPrekeyIfDue below, this is user-initiated (the
+  /// "Fix my encryption keys" action in Settings) rather than a silent
+  /// background call -- so it goes through the server's gated
+  /// /keys/bundle/fix endpoint instead of the plain upload, re-proving
+  /// [password] (and [totpCode], when the account has 2FA enabled)
+  /// before anything changes. Throws [KeyBundleFixException] with the
+  /// server's error code ('invalid_password' / 'invalid_totp_code' /
+  /// 'signed_prekey_signature_mismatch' / 'failed') on any failure.
+  Future<void> fixSignedPrekeyMismatch({
+    required String myUserId,
+    required String password,
+    String? totpCode,
+  }) async {
+    final material = await SecureStorage.loadKeyMaterial(myUserId);
+    if (material == null) return; // ensureMyKeysExist() hasn't run yet
 
-  Future<void> rotateSignedPrekeyIfDue({required String myUserId, bool force = false}) async {
+    final newSpk = await generateX25519KeyPair();
+    final spkSig = await signPrekey(material.identity, newSpk);
+    final now = DateTime.now().toUtc();
+
+    if (material.previousSignedPrekey != null) {
+      secureZero(material.previousSignedPrekey!.privateKeyBytes);
+    }
+
+    final rotated = LocalKeyMaterial(
+      material.identity,
+      newSpk,
+      material.oneTimePrekeys,
+      signedPrekeyCreatedAt: now,
+      previousSignedPrekey: material.signedPrekey,
+      previousSignedPrekeyExpiresAt: now.add(spkGraceRetention),
+    );
+
+    final error = await KodaApi.instance.fixKeyBundle({
+      'device_id': await SecureStorage.getOrCreateDeviceId(myUserId),
+      'spk_pub': bytesToB64(newSpk.publicKeyBytes),
+      'spk_sig': bytesToB64(spkSig),
+    }, password: password, totpCode: totpCode);
+
+    if (error != null) throw KeyBundleFixException(error);
+    await SecureStorage.saveKeyMaterial(myUserId, rotated);
+  }
+
+  Future<void> rotateSignedPrekeyIfDue({required String myUserId}) async {
     final material = await SecureStorage.loadKeyMaterial(myUserId);
     if (material == null) return; // ensureMyKeysExist() hasn't run yet
 
     final age = DateTime.now().toUtc().difference(material.signedPrekeyCreatedAt);
-    if (!force && age < spkRotationInterval) return;
+    if (age < spkRotationInterval) return;
 
     final newSpk = await generateX25519KeyPair();
     final spkSig = await signPrekey(material.identity, newSpk);

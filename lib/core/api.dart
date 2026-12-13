@@ -818,6 +818,27 @@ class KodaApi {
     } catch (e) { _log('uploadKeyBundle', e); return false; }
   }
 
+  /// The user-initiated "Fix my encryption keys" recovery action --
+  /// unlike uploadKeyBundle above (routine background rotation, no
+  /// user present), this re-confirms the account's password (and TOTP
+  /// code, if 2FA is enabled) server-side before anything is changed.
+  /// Returns null on success, or one of 'invalid_password' /
+  /// 'invalid_totp_code' / 'signed_prekey_signature_mismatch' / 'failed'.
+  Future<String?> fixKeyBundle(Map<String, dynamic> bundle,
+      {required String password, String? totpCode}) async {
+    try {
+      await _dio.post('/keys/bundle/fix', data: {
+        ...bundle,
+        'password': password,
+        if (totpCode != null) 'totp_code': totpCode,
+      });
+      return null;
+    } on DioException catch (e) {
+      final code = (e.response?.data is Map) ? e.response?.data['error'] as String? : null;
+      return code ?? 'failed';
+    } catch (e) { _log('fixKeyBundle', e); return 'failed'; }
+  }
+
   /// One specific device's bundle -- side-effecting (consumes one of
   /// that device's one-time prekeys), so only call this for a device
   /// you don't already hold a Double Ratchet session with (see
