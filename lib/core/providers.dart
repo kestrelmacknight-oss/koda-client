@@ -13,6 +13,7 @@ class KodaUser {
   final bool friendsOnlyDms;
   final String kodaTier; // 'free' | 'spark' | 'pulse' -- see lib/shared/tier_badge.dart
   final String accountType; // 'standard' | 'child' -- see lib/features/parental
+  final bool totpEnabled;
   // Backer-reward state (see koda-server's Koda.Invites.apply_rewards/3) --
   // badges/owned_frames/glows are string lists, union-additive across
   // however many backer codes this account has redeemed.
@@ -27,6 +28,7 @@ class KodaUser {
     this.friendsOnlyDms = false,
     this.kodaTier = 'free',
     this.accountType = 'standard',
+    this.totpEnabled = false,
     this.flags = const {},
   });
   factory KodaUser.fromJson(Map<String, dynamic> j) => KodaUser(
@@ -39,6 +41,7 @@ class KodaUser {
         friendsOnlyDms: j['friends_only_dms'] as bool? ?? false,
         kodaTier:       j['koda_tier'] as String? ?? 'free',
         accountType:    j['account_type'] as String? ?? 'standard',
+        totpEnabled:    j['totp_enabled'] as bool? ?? false,
         flags:          Map<String, dynamic>.from(j['flags'] as Map? ?? {}),
       );
   bool get isChild => accountType == 'child';
@@ -53,6 +56,7 @@ class KodaUser {
         friendsOnlyDms: friendsOnlyDms ?? this.friendsOnlyDms,
         kodaTier: kodaTier ?? this.kodaTier,
         accountType: accountType,
+        totpEnabled: totpEnabled,
         flags: flags,
       );
 }

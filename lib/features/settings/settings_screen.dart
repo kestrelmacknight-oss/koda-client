@@ -1516,15 +1516,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // happen. Surfaces as X3dhHandshakeInvalid for whoever tries to start
   // a *new* DM session with this device; already-established sessions
   // with people you already talk to are unaffected.
+  // Re-publishing a signed prekey is security-sensitive enough (it's
+  // the server's own identity-key-signed record for this device) that
+  // it re-proves "this is really you, right now" the same way account
+  // deletion does -- current password always, plus a TOTP code when
+  // the account has 2FA enabled (see Koda.Auth.step_up_verify/3
+  // server-side; login itself never otherwise challenges TOTP).
   Future<void> _fixEncryptionKeys() async {
+    final currentUser = ref.read(authProvider).user;
+    if (currentUser == null) return;
+
+    final passwordCtrl = TextEditingController();
+    final totpCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Fix my encryption keys?'),
-        content: const Text(
-            'Only do this if someone has told you they got an error trying to start a new '
-            'encrypted chat with you. This re-publishes your signed prekey; it does not change '
-            'your identity key, so it won\'t affect existing conversations or safety numbers.'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text(
+              'Only do this if someone has told you they got an error trying to start a new '
+              'encrypted chat with you. This re-publishes your signed prekey; it does not change '
+              'your identity key, so it won\'t affect existing conversations or safety numbers.'),
+          const SizedBox(height: 14),
+          const Text('Confirm it\'s you to continue:', style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 8),
+          KodaTextField(controller: passwordCtrl, hintText: 'Current password', obscureText: true),
+          if (currentUser.totpEnabled) ...[
+            const SizedBox(height: 8),
+            KodaTextField(controller: totpCtrl, hintText: '6-digit authenticator code'),
+          ],
+        ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Fix it')),
@@ -1532,15 +1553,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    if (passwordCtrl.text.isEmpty) return;
 
-    final myUserId = ref.read(authProvider).user?.id;
-    if (myUserId == null) return;
+    final myUserId = currentUser.id;
     try {
-      await DmSessionManager.instance.fixSignedPrekeyMismatch(myUserId: myUserId);
+      await DmSessionManager.instance.fixSignedPrekeyMismatch(
+        myUserId: myUserId,
+        password: passwordCtrl.text,
+        totpCode: totpCtrl.text.isEmpty ? null : totpCtrl.text,
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Done -- ask them to try starting the chat again.')));
       }
+    } on KeyBundleFixException catch (e) {
+      if (!mounted) return;
+      final message = switch (e.code) {
+        'invalid_password' => 'That password isn\'t right.',
+        'invalid_totp_code' => 'That authenticator code isn\'t right.',
+        'signed_prekey_signature_mismatch' => 'Still couldn\'t publish a valid key -- contact support.',
+        _ => 'Could not reach the server -- try again in a moment.',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
