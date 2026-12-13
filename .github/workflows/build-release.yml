@@ -39,6 +39,13 @@ jobs:
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
     steps:
       - uses: actions/checkout@v4
+      # windows-latest's runner image no longer puts unzip on PATH --
+      # subosito/flutter-action's setup.sh shells out to it to extract
+      # the Flutter SDK archive, so without this the "Setup Flutter"
+      # step below fails every run with "unzip: command not found"
+      # before any Koda code is even touched.
+      - name: Install unzip
+        run: choco install unzip -y
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
