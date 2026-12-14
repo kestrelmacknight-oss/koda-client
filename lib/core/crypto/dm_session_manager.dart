@@ -182,25 +182,29 @@ class DmSessionManager {
   /// *new* incoming sessions look at the current SPK, which is exactly
   /// what the previousSignedPrekey grace window in decryptReceived exists
   /// to bridge.
-  /// Re-signs and re-uploads a fresh signed prekey right now regardless
-  /// of age -- recovery for a published bundle whose spk_sig doesn't
-  /// verify against its own ik_sign_pub (X3dhHandshakeInvalid on
-  /// whoever tries to start a new session with this device). That can
-  /// only happen if an older, partial spk_pub/spk_sig upload lands on
-  /// the server *after* a newer one -- e.g. this device's local key
-  /// material got wiped by the storage race rotateSignedPrekeyIfDue
-  /// itself used to be vulnerable to (see secure_storage.dart), so a
-  /// fresh full bundle was generated and uploaded, and then a late,
-  /// already-in-flight rotation call from before the wipe landed on top
-  /// of it with a signature from the identity key that no longer
-  /// matches. The identity key itself is untouched here (unlike that
-  /// full-regenerate path), so this doesn't disturb anyone who's
-  /// already pinned this device's safety number -- it only replaces the
-  /// signed prekey with one freshly signed by the identity key already
-  /// on file, which self-corrects the mismatch as long as that identity
-  /// key is the one the server actually has on record (true unless the
-  /// wipe above also raced the *identity* key itself, not just its
-  /// signed prekey).
+  /// Re-signs a fresh signed prekey and republishes the *entire* bundle
+  /// right now regardless of age -- recovery for a published bundle
+  /// whose spk_sig doesn't verify against its own ik_sign_pub
+  /// (X3dhHandshakeInvalid on whoever tries to start a new session with
+  /// this device). That mismatch can land on either side: either an
+  /// older, partial spk_pub/spk_sig upload reached the server *after* a
+  /// newer one (e.g. this device's local key material got wiped by the
+  /// storage race rotateSignedPrekeyIfDue itself used to be vulnerable
+  /// to -- see secure_storage.dart -- so a fresh full bundle was
+  /// generated and uploaded, then a late, already-in-flight rotation
+  /// call from before the wipe landed on top of it with a signature
+  /// from the identity key that no longer matches); or the *published*
+  /// ik_sign_pub itself ended up stale/corrupted (the same server-side
+  /// TOCTOU race, Koda.Crypto.put_key_bundle/3, could just as easily
+  /// let a stale full-bundle upload's identity fields land on top of a
+  /// newer one). Re-publishing ik_sign_pub/ik_dh_pub here is not the
+  /// same thing as generating a *new* identity -- it's the exact same
+  /// bytes this device has always held locally (generateKeyMaterial is
+  /// never called here), just re-asserted against whatever the server
+  /// currently has on record. Anyone who already pinned this device's
+  /// safety number against its real, correct identity sees no change at
+  /// all; only a safety number pinned against the server's corrupted
+  /// copy (which was wrong anyway) would shift.
   ///
   /// Unlike rotateSignedPrekeyIfDue below, this is user-initiated (the
   /// "Fix my encryption keys" action in Settings) rather than a silent
@@ -236,9 +240,10 @@ class DmSessionManager {
     );
 
     final error = await KodaApi.instance.fixKeyBundle({
-      'device_id': await SecureStorage.getOrCreateDeviceId(myUserId),
+      ...bundleToUploadJson(material, spkSig),
       'spk_pub': bytesToB64(newSpk.publicKeyBytes),
-      'spk_sig': bytesToB64(spkSig),
+      'device_id': await SecureStorage.getOrCreateDeviceId(myUserId),
+      'device_name': _deviceName(),
     }, password: password, totpCode: totpCode);
 
     if (error != null) throw KeyBundleFixException(error);
