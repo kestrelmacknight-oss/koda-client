@@ -8,7 +8,7 @@
 // Creating/editing collections requires manage_channels (or owner/admin).
 // Media is URL-based for this version; self-hosted uploads are a follow-up.
 
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,7 +83,7 @@ Future<void> _showCreatePost({String? collectionId}) async {
     final urlCtrl     = TextEditingController();
     final captionCtrl = TextEditingController();
     String mediaType  = 'image';
-    String? pickedFilePath;
+    Uint8List? pickedFileBytes;
     String? pickedFileName;
 
     final confirmed = await showDialog<bool>(
@@ -101,10 +101,11 @@ Future<void> _showCreatePost({String? collectionId}) async {
                   final result = await FilePicker.platform.pickFiles(
                     type: FileType.custom,
                     allowedExtensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'mov', 'webm'],
+                    withData: true,
                   );
-                  if (result != null && result.files.single.path != null) {
+                  if (result != null && result.files.single.bytes != null) {
                     setDlg(() {
-                      pickedFilePath = result.files.single.path;
+                      pickedFileBytes = result.files.single.bytes;
                       pickedFileName = result.files.single.name;
                       urlCtrl.clear();
                       // Auto-detect type from extension
@@ -163,13 +164,13 @@ Future<void> _showCreatePost({String? collectionId}) async {
     );
 
     if (confirmed != true) return;
-    if (pickedFilePath == null && urlCtrl.text.trim().isEmpty) return;
+    if (pickedFileBytes == null && urlCtrl.text.trim().isEmpty) return;
 
     String mediaUrl;
 
-    if (pickedFilePath != null) {
+    if (pickedFileBytes != null) {
       // Detect content type from extension
-      final ext = pickedFilePath!.split('.').last.toLowerCase();
+      final ext = (pickedFileName ?? '').split('.').last.toLowerCase();
       final contentType = switch (ext) {
         'jpg' || 'jpeg' => 'image/jpeg',
         'png'           => 'image/png',
@@ -183,7 +184,7 @@ Future<void> _showCreatePost({String? collectionId}) async {
 
       try {
         final result = await KodaUploader.instance.upload(
-          file: File(pickedFilePath!),
+          bytes: pickedFileBytes!,
           uploadType: 'gallery',
           contentType: contentType,
         );

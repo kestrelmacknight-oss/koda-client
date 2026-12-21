@@ -20,7 +20,6 @@
 // are reasonable, small follow-ups, not required for a working chat.
 
 import 'dart:async';
-import 'dart:io' show File;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -449,9 +448,10 @@ class _ChannelChatPanelState extends ConsumerState<ChannelChatPanel> {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: _attachmentExtensions,
+      withData: true,
     );
-    final path = result?.files.single.path;
-    if (path == null || !mounted) return;
+    final bytes = result?.files.single.bytes;
+    if (bytes == null || !mounted) return;
     final ext = result!.files.single.extension?.toLowerCase() ?? '';
     final contentType = _extensionContentTypes[ext] ?? 'application/octet-stream';
     final fileName = result.files.single.name;
@@ -459,12 +459,10 @@ class _ChannelChatPanelState extends ConsumerState<ChannelChatPanel> {
     setState(() => _uploadingAttachment = true);
     final t = AppLocalizations.of(context);
     try {
-      final file = File(path);
-      if (await file.length() > _maxAttachmentBytes) {
+      if (bytes.length > _maxAttachmentBytes) {
         final maxMb = (_maxAttachmentBytes / (1024 * 1024)).round();
         throw UploadException('File is too large. Maximum size is ${maxMb}MB.');
       }
-      final bytes = await file.readAsBytes();
       final meta = await encryptAndUploadAttachment(
           bytes: bytes, contentType: contentType, fileName: fileName);
       if (!mounted) return;

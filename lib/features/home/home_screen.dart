@@ -2,10 +2,8 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File;
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:local_notifier/local_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +11,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/api.dart';
+import '../../core/desktop_notifier.dart';
 import '../../core/language_options.dart';
 import '../../core/last_channel_prefs.dart';
 import '../../core/message_language.dart';
@@ -472,13 +471,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   void _showTrayNotification(Map<String, dynamic> notif) {
     // local_notifier only ships Windows/macOS/Linux implementations --
     // mobile push is a separate roadmap item (APNs/FCM), not this.
+    // Web has no OS-level notification here either -- see
+    // desktop_notifier.dart's web stub.
     if (!isDesktop) return;
     final title = notif['title'] as String? ?? 'Koda';
-    final notification = LocalNotification(
-      title: 'Koda',
-      body: title,
-    );
-    notification.show();
+    showDesktopNotification(title: 'Koda', body: title);
   }
 
   bool _isCurrentlyViewing(Map<String, dynamic> notif) {
@@ -1155,9 +1152,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: _attachmentExtensions,
+      withData: true,
     );
-    final path = result?.files.single.path;
-    if (path == null || !mounted) return;
+    final bytes = result?.files.single.bytes;
+    if (bytes == null || !mounted) return;
     final ext = result!.files.single.extension?.toLowerCase() ?? '';
     final contentType = _extensionContentTypes[ext] ?? 'application/octet-stream';
     final fileName = result.files.single.name;
@@ -1165,12 +1163,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     setState(() => _uploadingAttachment = true);
     final t = AppLocalizations.of(context);
     try {
-      final file = File(path);
-      if (await file.length() > _maxAttachmentBytes) {
+      if (bytes.length > _maxAttachmentBytes) {
         final maxMb = (_maxAttachmentBytes / (1024 * 1024)).round();
         throw UploadException('File is too large. Maximum size is ${maxMb}MB.');
       }
-      final bytes = await file.readAsBytes();
       final meta = await encryptAndUploadAttachment(
           bytes: bytes, contentType: contentType, fileName: fileName);
       if (!mounted) return;

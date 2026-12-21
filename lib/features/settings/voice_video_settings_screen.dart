@@ -5,12 +5,12 @@
 // key binding, and a link to the live device test screen. Persisted
 // via the user's settings blob (settings.voice).
 
-import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/providers.dart';
 import '../../core/uploader.dart';
@@ -125,7 +125,7 @@ class _VoiceVideoSettingsScreenState extends ConsumerState<VoiceVideoSettingsScr
                 // EQ/boost section below already handles platform-gating
                 // in this screen, rather than shown disabled with a
                 // tooltip.
-                if (Platform.isWindows)
+                if (isWindows)
                   _toggleTile(
                     title: t.voiceVideoSettingsDeepNoiseSuppressionTitle,
                     subtitle: t.voiceVideoSettingsDeepNoiseSuppressionSubtitle,
@@ -179,7 +179,7 @@ class _VoiceVideoSettingsScreenState extends ConsumerState<VoiceVideoSettingsScr
                 // effect. Windows only for now (see package:flutter_webrtc's
                 // Helper.setMicEqGains/setMicBoost, Koda-specific native
                 // patches) -- hidden elsewhere rather than shown non-functional.
-                if (Platform.isWindows) ...[
+                if (isWindows) ...[
                   const SizedBox(height: 24),
                   _sectionLabel(t.voiceVideoSettingsSectionMicBoost),
                   _toggleTile(
@@ -350,17 +350,18 @@ class _VoiceVideoSettingsScreenState extends ConsumerState<VoiceVideoSettingsScr
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
+      withData: true,
     );
-    if (result == null || result.files.single.path == null) return;
-    final path = result.files.single.path!;
-    final ext = path.split('.').last.toLowerCase();
+    if (result == null || result.files.single.bytes == null) return;
+    final bytes = result.files.single.bytes!;
+    final ext = result.files.single.name.split('.').last.toLowerCase();
     final contentType = ext == 'png' ? 'image/png'
         : ext == 'gif' ? 'image/gif'
         : ext == 'webp' ? 'image/webp'
         : 'image/jpeg';
     try {
       final uploaded = await KodaUploader.instance.upload(
-        file: File(path),
+        bytes: bytes,
         uploadType: 'avatar',
         contentType: contentType,
       );

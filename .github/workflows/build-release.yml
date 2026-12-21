@@ -385,9 +385,67 @@ jobs:
           path: build/ios/ipa/*.ipa
           retention-days: 30
 
+  build-web:
+    name: Build Web
+    runs-on: ubuntu-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      # See build-windows's identical step -- pubspec.yaml's path
+      # override needs this on every platform's pub get, even though
+      # the EQ/boost native code it patches never runs on web itself.
+      - name: Vendor patched flutter_webrtc
+        shell: pwsh
+        run: ./tool/vendor_flutter_webrtc.ps1
+      - name: Install dependencies
+        run: flutter pub get
+      # /app/ -- this is deployed alongside the koda.fyi marketing site
+      # (kestrelmacknick-oss/koda), not standalone, at that sub-path;
+      # the landing page itself stays at /. KodaConfig.apiBaseUrl's
+      # default (api.koda.fyi, cross-origin from koda.fyi) is already
+      # covered by the server's existing CORS/check_origin allowance
+      # for https://koda.fyi -- no --dart-define override needed here.
+      #
+      # Known risk, not yet verified against a real build: livekit_client
+      # (voice/video) has a couple of internal files that unconditionally
+      # import dart:io in versions this project pins, which may fail
+      # this step outright. If it does, paste the error back rather
+      # than guessing further -- same as the windows-latest `unzip`
+      # fix above, this needs a real compiler's output to fix correctly.
+      - name: Build web release
+        run: flutter build web --release --base-href /app/
+      - name: Package as zip
+        run: |
+          mkdir -p installer
+          cd build/web
+          zip -r "$GITHUB_WORKSPACE/installer/koda-web-${{ needs.version.outputs.version }}.zip" .
+      - name: Compute SHA-256
+        run: |
+          cd installer
+          sha256sum koda-web-*.zip > "koda-web-${{ needs.version.outputs.version }}.zip.sha256"
+      - name: Upload web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Koda-Web-${{ needs.version.outputs.version }}
+          path: |
+            installer/koda-web-*.zip
+            installer/koda-web-*.sha256
+          retention-days: 30
+
   release:
     name: Create Release
     runs-on: ubuntu-latest
+    # build-web is deliberately NOT in this list -- see that job's own
+    # comment on why it's allowed to fail independently of this release
+    # (a known, unverified risk around livekit_client's web support)
+    # without blocking the Windows/macOS/Linux/Android/iOS installers
+    # this job exists for.
     needs: [version, build-windows, build-macos, build-linux, build-android, build-ios]
     if: github.ref == 'refs/heads/main'
     permissions:
@@ -454,6 +512,7 @@ jobs:
             - **Linux**: Download the `.tar.gz`, extract, and run `./koda`
             - **Android**: Download the `.apk` to sideload directly, or grab the `.aab` for Play Console (see android/KEYSTORE.md for release signing setup)
             - **iOS**: Not attached here -- TestFlight/App Store builds go through App Store Connect once ios/SIGNING.md's signing secrets are set up
+            - **Browser**: [koda.fyi/app](https://koda.fyi/app) runs the same build as `koda-web-${{ needs.version.outputs.version }}.zip` below, once koda.fyi's own deploy has picked it up -- see that job's comment for the one known risk (voice/video) this hasn't been verified against yet.
 
             Verify a download against `SHA256SUMS.txt` (also attached below): `sha256sum -c SHA256SUMS.txt`.
 

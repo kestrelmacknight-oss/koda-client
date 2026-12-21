@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_langdetect/flutter_langdetect.dart' as langdetect;
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -25,6 +24,7 @@ import 'core/providers.dart';
 import 'core/push_notifications.dart';
 import 'core/socket.dart';
 import 'core/theme.dart';
+import 'core/desktop_window.dart';
 import 'core/tray_service.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/auth/child_lockout_screen.dart';
@@ -62,16 +62,7 @@ void main(List<String> args) async {
     }
 
     // Main window only
-    await windowManager.ensureInitialized();
-    const windowOptions = WindowOptions(
-      center: true,
-      title: 'Koda',
-    );
-    windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    });
-
+    await initDesktopWindow();
     await TrayService.instance.init();
   }
 

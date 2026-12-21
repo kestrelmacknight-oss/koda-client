@@ -5,13 +5,14 @@
 // Android/iOS throws MissingPluginException, so any code path that uses
 // them (or other desktop-only affordances like screen-source picking)
 // must be gated behind this check.
-
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
-
-bool get isDesktop =>
-    !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
-
-bool get isMobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
-bool get isIOS => !kIsWeb && Platform.isIOS;
-bool get isAndroid => !kIsWeb && Platform.isAndroid;
+//
+// This used to import dart:io's Platform directly, guarded only by a
+// runtime `!kIsWeb &&` check -- which doesn't help, since dart:io
+// doesn't exist as a library on web at all, so merely importing it
+// fails the web build before any runtime check ever gets a chance to
+// run. The conditional export below picks the dart:io-backed
+// implementation (platform_io.dart) on every platform that actually
+// has dart:io -- desktop and mobile alike -- and a harmless stub
+// (platform_stub.dart) on web, chosen at compile time, so the web
+// build never has to parse dart:io in the first place.
+export 'platform_stub.dart' if (dart.library.io) 'platform_io.dart';

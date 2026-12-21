@@ -11,7 +11,6 @@
 // "Parent" throughout this screen's copy means parent OR any other
 // authorized legal guardian -- never assumed to be narrower than that.
 
-import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -191,16 +190,17 @@ class _ParentalDashboardScreenState extends State<ParentalDashboardScreen> {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+      withData: true,
     );
-    if (result == null || result.files.single.path == null) return;
-    final path = result.files.single.path!;
-    final ext = path.split('.').last.toLowerCase();
+    if (result == null || result.files.single.bytes == null) return;
+    final bytes = result.files.single.bytes!;
+    final ext = result.files.single.name.split('.').last.toLowerCase();
     final contentType = ext == 'pdf'
         ? 'application/pdf'
         : ext == 'png' ? 'image/png' : 'image/jpeg';
 
     setState(() => _uploading = true);
-    final ok = await KodaApi.instance.uploadConsentDocument(requestId, File(path), contentType);
+    final ok = await KodaApi.instance.uploadConsentDocument(requestId, bytes, contentType);
     if (!mounted) return;
     setState(() => _uploading = false);
     if (ok) {

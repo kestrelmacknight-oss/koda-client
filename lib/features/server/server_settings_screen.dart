@@ -11,9 +11,11 @@ import '../../core/theme.dart';
 import '../../core/providers.dart';
 import '../../core/language_options.dart';
 import '../../l10n/generated/app_localizations.dart';
-import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/save_file.dart';
 import '../../core/uploader.dart';
 import '../../core/crypto/channel_key_manager.dart';
 import '../../core/time_utils.dart';
@@ -1183,10 +1185,11 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen>
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
+      withData: true,
     );
-    if (result == null || result.files.single.path == null) return;
-    final path = result.files.single.path!;
-    final ext = path.split('.').last.toLowerCase();
+    if (result == null || result.files.single.bytes == null) return;
+    final bytes = result.files.single.bytes!;
+    final ext = result.files.single.name.split('.').last.toLowerCase();
     final contentType = ext == 'png' ? 'image/png'
         : ext == 'gif' ? 'image/gif'
         : ext == 'webp' ? 'image/webp'
@@ -1195,7 +1198,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen>
     setState(() => _uploadingEmoji = true);
     try {
       final uploaded = await KodaUploader.instance.upload(
-          file: File(path), uploadType: 'server_emoji', contentType: contentType);
+          bytes: bytes, uploadType: 'server_emoji', contentType: contentType);
       final error = await KodaApi.instance.createServerEmoji(_serverId, name, uploaded.cdnUrl);
       if (!mounted) return;
       setState(() => _uploadingEmoji = false);
@@ -1617,10 +1620,11 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen>
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+      withData: true,
     );
-    if (result == null || result.files.single.path == null) return;
-    final path = result.files.single.path!;
-    final ext = path.split('.').last.toLowerCase();
+    if (result == null || result.files.single.bytes == null) return;
+    final bytes = result.files.single.bytes!;
+    final ext = result.files.single.name.split('.').last.toLowerCase();
     final contentType = ext == 'png' ? 'image/png'
         : ext == 'webp' ? 'image/webp'
         : 'image/jpeg';
@@ -1628,7 +1632,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen>
     setState(() => _uploadingBackground = true);
     try {
       final uploaded = await KodaUploader.instance.upload(
-          file: File(path), uploadType: 'server_cosmetic', contentType: contentType);
+          bytes: bytes, uploadType: 'server_cosmetic', contentType: contentType);
       final updated = await KodaApi.instance.updateServerCosmetics(
           _serverId, backgroundUrl: uploaded.cdnUrl);
       if (!mounted) return;
@@ -1657,17 +1661,18 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen>
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
+      withData: true,
     );
-    if (result == null || result.files.single.path == null) return;
-    final path = result.files.single.path!;
-    final ext = path.split('.').last.toLowerCase();
+    if (result == null || result.files.single.bytes == null) return;
+    final bytes = result.files.single.bytes!;
+    final ext = result.files.single.name.split('.').last.toLowerCase();
     final contentType = ext == 'png' ? 'image/png'
         : ext == 'gif' ? 'image/gif'
         : ext == 'webp' ? 'image/webp'
         : 'image/jpeg';
     try {
       final uploaded = await KodaUploader.instance.upload(
-        file: File(path), uploadType: 'avatar', contentType: contentType);
+        bytes: bytes, uploadType: 'avatar', contentType: contentType);
       await KodaApi.instance.updateServer(
         server['id'] as String, {'icon_url': uploaded.cdnUrl});
       // Refresh server list so the rail updates
@@ -2390,10 +2395,16 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen>
     }
 
     final ext = format == 'csv' ? 'csv' : 'jsonl';
-    final path = await FilePicker.platform.saveFile(fileName: 'audit-log-$_serverId.$ext');
-    if (path == null || !mounted) return;
-    await File(path).writeAsBytes(bytes);
+    final saved = await saveBytesToDisk(
+        fileName: 'audit-log-$_serverId.$ext', bytes: Uint8List.fromList(bytes));
     if (!mounted) return;
+    if (!saved) {
+      if (kIsWeb) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text("Exporting isn't available in the browser version yet.")));
+      }
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.serverAuditLogExported)));
   }
 

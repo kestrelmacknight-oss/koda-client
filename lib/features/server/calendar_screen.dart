@@ -4,8 +4,8 @@
 // role-locked via channel_allowed_roles, subscribe to notifications.
 
 import 'dart:async';
-import 'dart:io';
-import 'package:file_picker/file_picker.dart';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +13,7 @@ import 'package:intl/intl.dart';
 import '../../core/api.dart';
 import '../../core/permissions.dart';
 import '../../core/providers.dart';
+import '../../core/save_file.dart';
 import '../../core/theme.dart';
 import '../../core/time_utils.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -530,11 +531,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final title = (event['title'] as String? ?? 'event')
         .replaceAll(RegExp(r'[^\w\- ]'), '')
         .trim();
-    final path = await FilePicker.platform
-        .saveFile(fileName: '${title.isEmpty ? 'event' : title}.ics');
-    if (path == null || !mounted) return;
-    await File(path).writeAsBytes(bytes);
+    final saved = await saveBytesToDisk(
+        fileName: '${title.isEmpty ? 'event' : title}.ics', bytes: Uint8List.fromList(bytes));
     if (!mounted) return;
+    if (!saved) {
+      if (kIsWeb) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text("Saving isn't available in the browser version yet.")));
+      }
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.calendarIcsSaved)));
   }
 

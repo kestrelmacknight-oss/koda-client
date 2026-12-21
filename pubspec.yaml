@@ -118,6 +118,17 @@ flutter_launcher_icons:
   image_path: "assets/app_icon_source.png"
   android: true
   ios: true
+  # Previously missing entirely, which is why web/icons/*.png and
+  # web/favicon.png sat on flutter_launcher_icons's own stock
+  # placeholder (and web/manifest.json's description/theme_color were
+  # still the default "A new Flutter project" values this generator
+  # doesn't touch) ever since this project's very first commit -- see
+  # web/manifest.json's own doc comment.
+  web:
+    generate: true
+    image_path: "assets/app_icon_source.png"
+    background_color: "#09090F"
+    theme_color: "#7B68EE"
   # Not using an adaptive-icon foreground/background split -- the source
   # mark already has its own baked-in glow/background, and Android's
   # adaptive mask crops a separate foreground layer to its center ~66%,

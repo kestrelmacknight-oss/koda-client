@@ -1,6 +1,6 @@
 ﻿// lib/features/settings/settings_screen.dart
 
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -52,7 +52,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _editingProfile  = false;
   bool _savingProfile   = false;
   bool _uploadingAvatar = false;
-  String? _pickedAvatarPath;
+  Uint8List? _pickedAvatarBytes;
   late TextEditingController _displayNameCtrl;
   late TextEditingController _avatarUrlCtrl;
   late TextEditingController _bioCtrl;
@@ -334,20 +334,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   void _cancelEditing() => setState(() {
     _editingProfile  = false;
-    _pickedAvatarPath = null;
+    _pickedAvatarBytes = null;
   });
 
   Future<void> _pickAvatar() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+      withData: true,
     );
-    if (result == null || result.files.single.path == null) return;
-    final path = result.files.single.path!;
-    setState(() { _pickedAvatarPath = path; _uploadingAvatar = true; });
+    if (result == null || result.files.single.bytes == null) return;
+    final bytes = result.files.single.bytes!;
+    setState(() { _pickedAvatarBytes = bytes; _uploadingAvatar = true; });
 
     try {
-      final ext = path.split('.').last.toLowerCase();
+      final ext = result.files.single.name.split('.').last.toLowerCase();
       final contentType = switch (ext) {
         'png'  => 'image/png',
         'gif'  => 'image/gif',
@@ -355,7 +356,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _      => 'image/jpeg',
       };
       final uploaded = await KodaUploader.instance.upload(
-        file: File(path),
+        bytes: bytes,
         uploadType: 'avatar',
         contentType: contentType,
       );
@@ -364,7 +365,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(e.message)));
-        setState(() => _pickedAvatarPath = null);
+        setState(() => _pickedAvatarBytes = null);
       }
     } finally {
       if (mounted) setState(() => _uploadingAvatar = false);
@@ -1326,10 +1327,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       Center(
         child: Column(children: [
           Stack(alignment: Alignment.bottomRight, children: [
-            _pickedAvatarPath != null
+            _pickedAvatarBytes != null
                 ? CircleAvatar(
                     radius: 36,
-                    backgroundImage: FileImage(File(_pickedAvatarPath!)))
+                    backgroundImage: MemoryImage(_pickedAvatarBytes!))
                 : KodaAvatar(username: user?.username ?? '?', size: 72, avatarUrl: user?.avatarUrl),
             if (_uploadingAvatar)
               const Positioned.fill(

@@ -18,21 +18,45 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Koda — privacy-first community platform for gamers and creators.">
+  <meta name="theme-color" content="#7B68EE">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="koda">
+  <meta name="apple-mobile-web-app-title" content="Koda">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>koda</title>
+  <title>Koda</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    /* Matches KodaColors.voidBg (lib/core/theme.dart) -- shown behind
+       the loading spinner below until Flutter's own first frame paints
+       over it, so the page never flashes stock Flutter white first. */
+    html, body { background: #09090F; height: 100%; }
+    #koda-boot {
+      position: fixed; inset: 0; display: flex; align-items: center;
+      justify-content: center; background: #09090F;
+    }
+    #koda-boot svg { animation: koda-spin 1s linear infinite; }
+    @keyframes koda-spin { to { transform: rotate(360deg); } }
+  </style>
 </head>
 <body>
+  <!-- Removed by flutter_bootstrap.js once the engine's first frame is
+       ready -- see the inline script below. -->
+  <div id="koda-boot">
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+      <circle cx="20" cy="20" r="16" stroke="#2a2a38" stroke-width="4"/>
+      <path d="M20 4a16 16 0 0 1 16 16" stroke="#7B68EE" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+  </div>
+
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
@@ -41,6 +65,12 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var boot = document.getElementById('koda-boot');
+      if (boot) boot.remove();
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

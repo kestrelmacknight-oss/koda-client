@@ -3,7 +3,6 @@
 // Digital products listing — browse, purchase, download.
 // Creator view: create/manage products, upload license keys.
 
-import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -175,10 +174,115 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
       ]));
     }
 
-    return ListView.builder(
+    // Affiliate listings are a passthrough to someone else's storefront,
+    // not a Koda sale -- kept in their own labeled section rather than
+    // interleaved with real products, so it's always visually obvious
+    // which listings are a direct Koda purchase and which are an
+    // outbound link (see DigitalProducts.record_affiliate_click/1
+    // server-side: zero revenue to Koda by design).
+    final regular = _products.where((p) => p['product_type'] != 'affiliate').toList();
+    final affiliateListings = _products.where((p) => p['product_type'] == 'affiliate').toList();
+
+    return ListView(
       padding: const EdgeInsets.all(16),
-      itemCount: _products.length,
-      itemBuilder: (_, i) => _buildProductCard(_products[i]),
+      children: [
+        ...regular.map(_buildProductCard),
+        if (affiliateListings.isNotEmpty) ...[
+          if (regular.isNotEmpty) const SizedBox(height: 8),
+          Row(children: [
+            Icon(Icons.open_in_new, size: 13, color: KodaColors.text3),
+            const SizedBox(width: 6),
+            Text('AFFILIATE LINKS',
+                style: TextStyle(color: KodaColors.text3, fontSize: 11,
+                    fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+          ]),
+          const SizedBox(height: 8),
+          ...affiliateListings.map(_buildAffiliateCard),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildAffiliateCard(Map<String, dynamic> product) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: KodaColors.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: KodaColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: KodaColors.text3.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(Icons.open_in_new, color: KodaColors.text2, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(product['title'] as String? ?? '',
+                  style: TextStyle(color: KodaColors.text1,
+                      fontSize: 14, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: KodaColors.elevated,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text('AFFILIATE',
+                    style: TextStyle(color: KodaColors.text3, fontSize: 10, letterSpacing: 0.5)),
+              ),
+            ])),
+            if (_creatorMode)
+              IconButton(
+                icon: Icon(Icons.edit_outlined, size: 16, color: KodaColors.text2),
+                tooltip: AppLocalizations.of(context).commonEdit,
+                onPressed: () => _showEditProductDialog(product),
+              )
+            else if (product['click_count'] != null)
+              Text('${product['click_count']} clicks',
+                  style: TextStyle(color: KodaColors.text3, fontSize: 11)),
+          ]),
+
+          if (product['description'] != null &&
+              (product['description'] as String).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(product['description'] as String,
+                style: TextStyle(color: KodaColors.text2, fontSize: 12),
+                maxLines: 2, overflow: TextOverflow.ellipsis),
+          ],
+
+          const SizedBox(height: 8),
+          Text(
+            'Affiliate link — the creator may earn a commission on this. '
+            'Koda takes no cut; it\'s here so everything stays in one place.',
+            style: TextStyle(color: KodaColors.text3, fontSize: 11, fontStyle: FontStyle.italic),
+          ),
+
+          if (!_creatorMode) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: KodaColors.koda,
+                  side: BorderSide(color: KodaColors.koda),
+                ),
+                icon: const Icon(Icons.open_in_new, size: 14),
+                label: const Text('Visit offer'),
+                onPressed: () => _purchaseProduct(product),
+              ),
+            ),
+          ],
+        ]),
+      ),
     );
   }
 
@@ -441,6 +545,18 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
     if (result == null || !mounted) return;
     final t = AppLocalizations.of(context);
 
+    if (result['affiliate'] == true) {
+      // Zero revenue to Koda by design -- no checkout, no purchase
+      // record, just an outbound link. The server already counted this
+      // click (DigitalProducts.record_affiliate_click/1) before replying.
+      final url = result['affiliate_url'] as String?;
+      final uri = url != null ? Uri.tryParse(url) : null;
+      if (uri != null && await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+      return;
+    }
+
     if (result['free'] == true) {
       // Free — got download token directly
       final token = result['download_token'] as String?;
@@ -547,6 +663,8 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
     String? fileName = existing?['file_name'] as String?;
     int? fileSizeBytes = existing?['file_size_bytes'] as int?;
     bool uploadingFile = false;
+    final affiliateUrlCtrl = TextEditingController(
+        text: existing?['affiliate_url'] as String? ?? '');
 
     final saved = await showDialog<bool>(
       context: context,
@@ -564,9 +682,11 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
                 const SizedBox(height: 10),
                 KodaTextField(controller: descCtrl,
                     hintText: t.digitalGoodsDescriptionHint),
-                const SizedBox(height: 10),
-                KodaTextField(controller: priceCtrl,
-                    hintText: t.digitalGoodsPriceHint),
+                if (type != 'affiliate') ...[
+                  const SizedBox(height: 10),
+                  KodaTextField(controller: priceCtrl,
+                      hintText: t.digitalGoodsPriceHint),
+                ],
                 const SizedBox(height: 12),
 
                 Text(t.digitalGoodsProductTypeLabel,
@@ -581,6 +701,8 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
                     DropdownMenuItem(value: 'file', child: Text(t.digitalGoodsFileDownloadOption)),
                     DropdownMenuItem(value: 'license_key',
                         child: Text(t.digitalGoodsLicenseKeyOption)),
+                    const DropdownMenuItem(value: 'affiliate',
+                        child: Text('Affiliate link (outbound, free to list)')),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -605,6 +727,21 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
                   const SizedBox(height: 8),
                   Text(
                     t.digitalGoodsAfterCreatingKeysHint,
+                    style: TextStyle(color: KodaColors.text3, fontSize: 11),
+                  ),
+                ],
+                if (type == 'affiliate') ...[
+                  const SizedBox(height: 8),
+                  Text('Destination URL',
+                      style: TextStyle(color: KodaColors.text3, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  KodaTextField(controller: affiliateUrlCtrl,
+                      hintText: 'https://your-storefront.example/offer'),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Always shown to buyers as an affiliate link. Any '
+                    'commission goes entirely to you -- Koda takes no cut. '
+                    'Price is fixed at free since nothing is sold here.',
                     style: TextStyle(color: KodaColors.text3, fontSize: 11),
                   ),
                 ],
@@ -660,13 +797,13 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
                         ? t.digitalGoodsUploadingLabel
                         : (fileName == null ? t.digitalGoodsChooseFileButton : t.digitalGoodsReplaceFileButton)),
                     onPressed: uploadingFile ? null : () async {
-                      final result = await FilePicker.platform.pickFiles(withData: false);
-                      final path = result?.files.single.path;
-                      if (path == null) return;
+                      final result = await FilePicker.platform.pickFiles(withData: true);
+                      final bytes = result?.files.single.bytes;
+                      if (bytes == null) return;
                       setDialogState(() => uploadingFile = true);
                       try {
                         final uploaded = await KodaUploader.instance.upload(
-                          file: File(path),
+                          bytes: bytes,
                           uploadType: 'digital_product',
                           contentType: 'application/octet-stream',
                           maxBytes: _kDigitalProductMaxBytes,
@@ -714,8 +851,20 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
       }
       return;
     }
+    if (type == 'affiliate' && affiliateUrlCtrl.text.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Add a destination URL before saving.')));
+      }
+      return;
+    }
     final price = double.tryParse(priceCtrl.text.trim());
-    final priceCents = price != null ? (price * 100).round() : 0;
+    // Zero revenue to Koda by design -- the changeset forces this
+    // server-side too, but there's no price field shown for this type
+    // in the first place, so this just matches what the UI implies.
+    final priceCents = type == 'affiliate'
+        ? 0
+        : (price != null ? (price * 100).round() : 0);
     final user = ref.read(authProvider).user;
 
     if (existing == null) {
@@ -730,6 +879,7 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
         if (type == 'file') 'file_url': fileUrl,
         if (type == 'file') 'file_name': fileName,
         if (type == 'file') 'file_size_bytes': fileSizeBytes,
+        if (type == 'affiliate') 'affiliate_url': affiliateUrlCtrl.text.trim(),
       });
       if (product != null && mounted) _load();
     } else {
@@ -743,6 +893,7 @@ class _DigitalGoodsScreenState extends ConsumerState<DigitalGoodsScreen>
           if (type == 'file') 'file_url': fileUrl,
           if (type == 'file') 'file_name': fileName,
           if (type == 'file') 'file_size_bytes': fileSizeBytes,
+          if (type == 'affiliate') 'affiliate_url': affiliateUrlCtrl.text.trim(),
         },
       );
       if (ok && mounted) _load();

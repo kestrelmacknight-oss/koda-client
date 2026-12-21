@@ -11,11 +11,11 @@
 // channel_chat_panel.dart both need it and it depends on nothing
 // screen-specific.
 
-import 'dart:io';
 import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../core/crypto/attachment_crypto.dart';
+import '../core/save_file.dart';
 import '../core/theme.dart';
 import '../l10n/generated/app_localizations.dart';
 
@@ -31,12 +31,14 @@ class _EncryptedAttachmentViewState extends State<EncryptedAttachmentView> {
   late final Future<Uint8List> _bytes = downloadAndDecryptAttachment(widget.meta);
 
   Future<void> _saveToDisk(Uint8List bytes) async {
-    final path = await FilePicker.platform.saveFile(fileName: widget.meta.fileName);
-    if (path == null) return;
-    await File(path).writeAsBytes(bytes);
-    if (mounted) {
+    final saved = await saveBytesToDisk(fileName: widget.meta.fileName, bytes: bytes);
+    if (!mounted) return;
+    if (saved) {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(AppLocalizations.of(context).homeSavedAttachment(widget.meta.fileName))));
+    } else if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("Saving isn't available in the browser version yet.")));
     }
   }
 

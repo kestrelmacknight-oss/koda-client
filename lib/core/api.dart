@@ -6,10 +6,10 @@
 // rather than fabricated content.
 
 import 'dart:async';
-import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'config.dart';
+import 'platform.dart';
 import 'storage.dart';
 
 /// Typed outcome for the handful of calls where "null on any failure"
@@ -463,20 +463,24 @@ class KodaApi {
 
   // ── Uploads ───────────────────────────────────────────────────────────────
 
-  /// Uploads a file through the Koda server to R2.
-  /// Returns the cdn_url on success, null on failure.
-  Future<String?> uploadFile({
-    required File file,
+  /// Uploads raw bytes through the Koda server to R2. Returns the
+  /// cdn_url on success, null on failure. Callers read bytes from
+  /// file_picker themselves (`withData: true`) rather than handing
+  /// this a File/path -- dart:io's File doesn't exist on web, and
+  /// file_picker already hands back bytes directly cross-platform, so
+  /// there's no reason for this to ever touch a filesystem itself.
+  Future<String?> uploadBytes({
+    required List<int> bytes,
     required String uploadType,
     required String contentType,
     // Digital product files can be up to 100MB (see Koda.Upload's
-    // per-type size limits server-side) -- the default 15s send timeout
-    // is tuned for small avatar/attachment uploads and isn't enough for
-    // that, so callers of large uploads need to pass a longer one.
+    // per-type size limits server-side) -- the default (no timeout
+    // override) is tuned for small avatar/attachment uploads and
+    // isn't enough for that, so callers of large uploads need to pass
+    // a longer one.
     Duration? sendTimeout,
   }) async {
     try {
-      final bytes = await file.readAsBytes();
       final res = await _dio.post(
         '/uploads',
         data: bytes,
@@ -484,30 +488,6 @@ class KodaApi {
           contentType: contentType,
           sendTimeout: sendTimeout,
           receiveTimeout: sendTimeout,
-          headers: {
-            'X-Upload-Type': uploadType,
-            'Content-Length': bytes.length,
-          },
-        ),
-      );
-      return res.data['cdn_url'] as String?;
-    } catch (e) { _log('uploadFile', e); return null; }
-  }
-
-  /// Same endpoint as [uploadFile], for callers that already have bytes
-  /// in memory (e.g. encrypted attachment ciphertext) rather than a File
-  /// on disk.
-  Future<String?> uploadBytes({
-    required List<int> bytes,
-    required String uploadType,
-    required String contentType,
-  }) async {
-    try {
-      final res = await _dio.post(
-        '/uploads',
-        data: bytes,
-        options: Options(
-          contentType: contentType,
           headers: {
             'X-Upload-Type': uploadType,
             'Content-Length': bytes.length,
@@ -1801,9 +1781,9 @@ class KodaApi {
   /// a recognized desktop OS, where there's nothing for it to match.
   Future<Map<String, dynamic>?> checkVersion() async {
     try {
-      final platform = Platform.isWindows ? 'windows'
-          : Platform.isMacOS ? 'macos'
-          : Platform.isLinux ? 'linux'
+      final platform = isWindows ? 'windows'
+          : isMacOS ? 'macos'
+          : isLinux ? 'linux'
           : null;
       final res = await _dio.get('/version', queryParameters: {
         if (platform != null) 'platform': platform,
@@ -3350,9 +3330,8 @@ class KodaApi {
   /// max 8MB) for a pending 'signed_form' request -- stored privately,
   /// never given a public URL (see Koda.Upload.upload_private_consent_form/3
   /// server-side); only an admin can ever retrieve it, for review.
-  Future<bool> uploadConsentDocument(String requestId, File file, String contentType) async {
+  Future<bool> uploadConsentDocument(String requestId, Uint8List bytes, String contentType) async {
     try {
-      final bytes = await file.readAsBytes();
       await _dio.post(
         '/parental/consent_requests/$requestId/document',
         data: bytes,

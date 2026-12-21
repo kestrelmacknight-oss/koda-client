@@ -3,9 +3,9 @@
 // Direct messages with three tabs: All (conversations), Friends, Requests.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -16,6 +16,7 @@ import '../../core/language_prefs.dart';
 import '../../core/message_language.dart';
 import '../../core/message_order_prefs.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../core/save_file.dart';
 import '../../core/socket.dart';
 import '../../core/theme.dart';
 import '../../core/presence_provider.dart';
@@ -451,16 +452,16 @@ class _DmScreenState extends ConsumerState<DmScreen>
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: _attachmentExtensions,
+      withData: true,
     );
-    final path = result?.files.single.path;
-    if (path == null || !mounted) return;
+    final bytes = result?.files.single.bytes;
+    if (bytes == null || !mounted) return;
     final ext = result!.files.single.extension?.toLowerCase() ?? '';
     final contentType = _extensionContentTypes[ext] ?? 'application/octet-stream';
     final fileName = result.files.single.name;
 
     setState(() => _uploadingAttachment = true);
     try {
-      final bytes = await File(path).readAsBytes();
       final meta = await encryptAndUploadDmAttachment(
           bytes: bytes, contentType: contentType, fileName: fileName);
       if (!mounted) return;
@@ -1230,12 +1231,14 @@ class _EncryptedAttachmentState extends State<_EncryptedAttachment> {
   late final Future<Uint8List> _bytes = downloadAndDecryptDmAttachment(widget.meta);
 
   Future<void> _saveToDisk(Uint8List bytes) async {
-    final path = await FilePicker.platform.saveFile(fileName: widget.meta.fileName);
-    if (path == null) return;
-    await File(path).writeAsBytes(bytes);
-    if (mounted) {
+    final saved = await saveBytesToDisk(fileName: widget.meta.fileName, bytes: bytes);
+    if (!mounted) return;
+    if (saved) {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(AppLocalizations.of(context).dmSavedAttachment(widget.meta.fileName))));
+    } else if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("Saving isn't available in the browser version yet.")));
     }
   }
 

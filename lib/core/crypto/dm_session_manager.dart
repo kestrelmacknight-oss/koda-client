@@ -20,9 +20,9 @@
 // (pre-multi-device) storage key -- see decryptReceived below.
 
 import 'dart:convert';
-import 'dart:io' show Platform;
 import 'dart:typed_data';
 import '../api.dart';
+import '../platform.dart';
 import '../secure_storage.dart';
 import 'kcp_primitives.dart';
 import 'x3dh.dart';
@@ -615,12 +615,12 @@ class DmSessionManager {
 
   static const _deviceNames = {
     'windows': 'Windows', 'macos': 'macOS', 'linux': 'Linux',
-    'android': 'Android', 'ios': 'iOS',
+    'android': 'Android', 'ios': 'iOS', 'web': 'Web browser',
   };
 
   String _deviceName() {
     try {
-      return _deviceNames[Platform.operatingSystem] ?? Platform.operatingSystem;
+      return _deviceNames[operatingSystem] ?? operatingSystem;
     } catch (_) {
       return 'Device';
     }

@@ -9,11 +9,11 @@
 // expiry, and toggle whether /auth/register requires one at all.
 // Users: search users, view flags, apply manual flags.
 
-import 'dart:io';
-import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/api.dart';
+import '../../../core/save_file.dart';
 import '../../../core/theme.dart';
 import '../../../shared/widgets.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -1358,9 +1358,13 @@ class _ParentalConsentTabState extends State<_ParentalConsentTab> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.commonActionFailed)));
       return;
     }
-    final path = await FilePicker.platform.saveFile(fileName: 'consent-form-$requestId');
-    if (path == null || !mounted) return;
-    await File(path).writeAsBytes(bytes);
+    final saved = await saveBytesToDisk(
+        fileName: 'consent-form-$requestId', bytes: Uint8List.fromList(bytes));
+    if (!mounted) return;
+    if (!saved && kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("Downloading isn't available in the browser version yet.")));
+    }
   }
 
   Future<void> _approve(String requestId) async {
